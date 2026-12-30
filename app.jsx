@@ -1,9 +1,16 @@
 const { useState, useEffect } = React;
 const { Plus, Trash2, X, Copy, Check } = lucide;
 
-const VERSION = 'v1.2.0';
+const VERSION = 'v1.2.1';
 
 const CHANGELOG = [
+  {
+    version: 'v1.2.1',
+    date: '2026-12-30',
+    changes: [
+      'Libraries are locked to exact, verified versions',
+    ],
+  },
   {
     version: 'v1.2.0',
     date: '2026-04-27',
