@@ -1,9 +1,18 @@
 const { useState, useEffect } = React;
 const { Plus, Trash2, X, Copy, Check } = lucide;
 
-const VERSION = 'v1.2.1';
+const VERSION = 'v1.3.0';
 
 const CHANGELOG = [
+  {
+    version: 'v1.3.0',
+    date: '2026-12-30',
+    changes: [
+      'Your session is saved in this browser and is still there after a refresh',
+      'Party level, and an Easy / Medium / Hard / Deadly rating for each encounter and the session total',
+      'New Session button clears the encounters and session name, and keeps your party',
+    ],
+  },
   {
     version: 'v1.2.1',
     date: '2026-12-30',
@@ -74,15 +83,103 @@ const MONSTER_XP = {
   'CR 30': 155000
 };
 
+// D&D 5e XP thresholds per character, by level: [easy, medium, hard, deadly]
+const XP_THRESHOLDS = {
+  1: [25, 50, 75, 100],
+  2: [50, 100, 150, 200],
+  3: [75, 150, 225, 400],
+  4: [125, 250, 375, 500],
+  5: [250, 500, 750, 1100],
+  6: [300, 600, 900, 1400],
+  7: [350, 750, 1100, 1700],
+  8: [450, 900, 1400, 2100],
+  9: [550, 1100, 1600, 2400],
+  10: [600, 1200, 1900, 2800],
+  11: [800, 1600, 2400, 3600],
+  12: [1000, 2000, 3000, 4500],
+  13: [1100, 2200, 3400, 5100],
+  14: [1250, 2500, 3800, 5700],
+  15: [1400, 2800, 4300, 6400],
+  16: [1600, 3200, 4800, 7200],
+  17: [2000, 3900, 5900, 8800],
+  18: [2100, 4200, 6300, 9500],
+  19: [2400, 4900, 7300, 10900],
+  20: [2800, 5700, 8500, 12700],
+};
+
+const DIFFICULTIES = [
+  { label: 'Easy', color: 'text-green-400' },
+  { label: 'Medium', color: 'text-yellow-300' },
+  { label: 'Hard', color: 'text-orange-400' },
+  { label: 'Deadly', color: 'text-red-400' },
+];
+
+// Adjusted XP against the whole party's thresholds. Null when there is nothing to rate.
+const rateDifficulty = (xp, partyLevel, numPCs) => {
+  if (xp === 0) return null;
+  const reached = XP_THRESHOLDS[partyLevel].filter(t => xp >= t * numPCs).length;
+  return reached === 0 ? { label: 'Below Easy', color: 'text-slate-300' } : DIFFICULTIES[reached - 1];
+};
+
+const STORAGE_KEY = 'encounter-xp-tracker';
+
+const DEFAULTS = { encounters: [], numPCs: 4, partyLevel: 1, session: '' };
+
+const wholeNumber = (value, min, max, fallback) =>
+  Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+
+const text = (value) => (typeof value === 'string' ? value : '');
+
+// Reads the saved session, dropping anything damaged so a bad save can't break the page.
+const loadSaved = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!saved || typeof saved !== 'object') return DEFAULTS;
+    const list = (value) => (Array.isArray(value) ? value.filter(v => v && typeof v === 'object') : []);
+    return {
+      encounters: list(saved.encounters).map((e, i) => ({
+        id: i,
+        name: text(e.name),
+        monsters: list(e.monsters)
+          .filter(m => Object.keys(MONSTER_XP).includes(m.cr))
+          .map((m, j) => ({ id: j, cr: m.cr, count: wholeNumber(m.count, 1, Infinity, 1), name: text(m.name) })),
+      })),
+      numPCs: wholeNumber(saved.numPCs, 1, Infinity, DEFAULTS.numPCs),
+      partyLevel: wholeNumber(saved.partyLevel, 1, 20, DEFAULTS.partyLevel),
+      session: text(saved.session),
+    };
+  } catch (err) {
+    return DEFAULTS; // corrupt save, or storage is blocked
+  }
+};
+
 function XPTracker() {
-  const [encounters, setEncounters] = useState([]);
+  const [saved] = useState(loadSaved);
+  const [encounters, setEncounters] = useState(saved.encounters);
   const [newEncounterName, setNewEncounterName] = useState('');
-  const [numPCs, setNumPCs] = useState(4);
-  const [session, setSession] = useState('');
+  const [numPCs, setNumPCs] = useState(saved.numPCs);
+  const [partyLevel, setPartyLevel] = useState(saved.partyLevel);
+  const [session, setSession] = useState(saved.session);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
 
   useEffect(() => { lucide.createIcons(); });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ encounters, numPCs, partyLevel, session }));
+      setSaveFailed(false);
+    } catch (err) {
+      setSaveFailed(true);
+    }
+  }, [encounters, numPCs, partyLevel, session]);
+
+  const newSession = () => {
+    if (!window.confirm('Clear all encounters and the session name? Your party size and level stay.')) return;
+    setEncounters([]);
+    setSession('');
+  };
 
   const getEncounterMultiplier = (monsterCount) => {
     if (monsterCount === 0) return 1;
@@ -166,12 +263,14 @@ function XPTracker() {
   };
 
   const totalXP = encounters.reduce((sum, e) => sum + calculateEncounterXP(e), 0);
+  const totalDifficulty = rateDifficulty(totalXP, partyLevel, numPCs);
 
   const copyResults = () => {
     let text = `ENCOUNTER XP SUMMARY\n`;
     text += `${'='.repeat(50)}\n\n`;
     if (session.trim()) text += `Session: ${session.trim()}\n`;
-    text += `Party Size: ${numPCs} PCs\n\n`;
+    text += `Party Size: ${numPCs} PCs\n`;
+    text += `Party Level: ${partyLevel}\n\n`;
     
     encounters.forEach((encounter, index) => {
       const baseXP = encounter.monsters.reduce((total, monster) => {
@@ -195,7 +294,10 @@ function XPTracker() {
       text += `\n   Total Monsters: ${totalMonsters}\n`;
       text += `   Base XP: ${baseXP.toLocaleString()}\n`;
       text += `   Multiplier: x${multiplier}\n`;
-      text += `   Adjusted XP: ${adjustedXP.toLocaleString()}\n\n`;
+      text += `   Adjusted XP: ${adjustedXP.toLocaleString()}\n`;
+      const difficulty = rateDifficulty(adjustedXP, partyLevel, numPCs);
+      if (difficulty) text += `   Difficulty: ${difficulty.label}\n`;
+      text += `\n`;
     });
     
     text += `${'='.repeat(50)}\n`;
@@ -238,7 +340,7 @@ function XPTracker() {
           <h1 className="text-2xl sm:text-3xl font-bold text-amber-400 mb-2">Encounter XP Tracker</h1>
           <p className="text-slate-300 mb-4 text-sm sm:text-base">Track experience points from multiple combat encounters</p>
           
-          <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-slate-700 p-3 sm:p-4 rounded">
+          <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center sm:flex-wrap gap-4 bg-slate-700 p-3 sm:p-4 rounded">
             <div className="flex items-center gap-3">
               <label className="text-slate-300 font-semibold text-sm sm:text-base">Number of PCs:</label>
               <input
@@ -249,6 +351,19 @@ function XPTracker() {
                 onChange={(e) => setNumPCs(parseInt(e.target.value) || 1)}
                 className="w-20 px-3 py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
               />
+            </div>
+            <div className="flex items-center gap-3">
+              <label htmlFor="party-level" className="text-slate-300 font-semibold text-sm sm:text-base">Party level:</label>
+              <select
+                id="party-level"
+                value={partyLevel}
+                onChange={(e) => setPartyLevel(Number(e.target.value))}
+                className="w-20 px-3 py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+              >
+                {Object.keys(XP_THRESHOLDS).map(level => (
+                  <option key={level} value={level}>{level}</option>
+                ))}
+              </select>
             </div>
             <div className="flex items-center gap-3">
               <label className="text-slate-300 font-semibold text-sm sm:text-base">Session:</label>
@@ -285,6 +400,11 @@ function XPTracker() {
               <div className="text-center mb-3">
                 <span className="text-slate-300 text-base sm:text-lg">Total XP: </span>
                 <span className="text-amber-400 text-xl sm:text-2xl font-bold">{totalXP.toLocaleString()}</span>
+                {totalDifficulty && (
+                  <p className="text-slate-300 text-sm mt-1">
+                    As one fight: <span className={`font-semibold ${totalDifficulty.color}`}>{totalDifficulty.label}</span>
+                  </p>
+                )}
               </div>
               <div className="text-center pt-3 mb-3 border-t border-slate-600">
                 <span className="text-slate-300 text-base sm:text-lg">XP per PC: </span>
@@ -311,7 +431,9 @@ function XPTracker() {
         </div>
 
         <div className="space-y-4">
-          {encounters.map((encounter) => (
+          {encounters.map((encounter) => {
+            const difficulty = rateDifficulty(calculateEncounterXP(encounter), partyLevel, numPCs);
+            return (
             <div key={encounter.id} className="bg-slate-800 rounded-lg shadow-lg p-4 sm:p-6">
               <div className="flex justify-between items-start mb-4 gap-2">
                 <input
@@ -335,6 +457,9 @@ function XPTracker() {
                   }, 0).toLocaleString()}</p>
                   <p>Multiplier: x{getEncounterMultiplier(encounter.monsters.reduce((sum, m) => sum + m.count, 0))}</p>
                   <p className="text-amber-400 font-semibold">Adjusted XP: {calculateEncounterXP(encounter).toLocaleString()}</p>
+                  {difficulty && (
+                    <p>Difficulty: <span className={`font-semibold ${difficulty.color}`}>{difficulty.label}</span></p>
+                  )}
                 </div>
               </div>
 
@@ -393,7 +518,8 @@ function XPTracker() {
                 Add Entry
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {encounters.length === 0 && (
@@ -402,12 +528,29 @@ function XPTracker() {
           </div>
         )}
 
+        {saveFailed && (
+          <p role="status" className="text-center text-orange-400 text-sm mt-6">
+            This browser isn't letting the page save, so a refresh will lose your session.
+          </p>
+        )}
+
         <div className="flex justify-center items-center gap-3 mt-6 pb-2">
+          {(encounters.length > 0 || session) && (
+            <>
+              <button
+                onClick={newSession}
+                className="text-slate-400 hover:text-slate-200 text-xs transition-colors"
+              >
+                New Session
+              </button>
+              <span className="text-slate-600 text-xs">·</span>
+            </>
+          )}
           <a
-            href="https://nerdytoddgerdy.github.io/nerdy-gerdy-games/"
-            className="text-slate-600 hover:text-slate-400 text-xs transition-colors"
+            href="https://nerdygerdy.net/"
+            className="text-slate-400 hover:text-slate-200 text-xs transition-colors"
           >
-            More Tools
+            More from Nerdy Gerdy Games
           </a>
           <span className="text-slate-700 text-xs">·</span>
           <button
