@@ -1,9 +1,19 @@
 const { useState, useEffect } = React;
-const { Plus, Trash2, X, Copy, Check } = lucide;
-
-const VERSION = 'v1.3.0';
+const VERSION = 'v1.4.0';
 
 const CHANGELOG = [
+  {
+    version: 'v1.4.0',
+    date: '2026-12-31',
+    changes: [
+      'Fixed: XP per PC now splits base XP, which is what players earn. Adjusted XP is only used to rate difficulty',
+      'Fixed: you can clear the party size and monster count boxes and type a new number',
+      'Undo a deleted encounter or entry',
+      'Duplicate an encounter',
+      'Notes on each encounter, included in copied results',
+      'Buttons and fields are labelled for screen readers',
+    ],
+  },
   {
     version: 'v1.3.0',
     date: '2026-12-30',
@@ -121,6 +131,57 @@ const rateDifficulty = (xp, partyLevel, numPCs) => {
   return reached === 0 ? { label: 'Below Easy', color: 'text-slate-300' } : DIFFICULTIES[reached - 1];
 };
 
+const MAX_PCS = 20;
+const MAX_COUNT = 999;
+const MAX_NOTES = 2000;
+const MAX_UNDO = 20;
+
+const baseXPOf = (encounter) =>
+  encounter.monsters.reduce((total, m) => total + MONSTER_XP[m.cr] * m.count, 0);
+
+const monsterTotal = (encounter) => encounter.monsters.reduce((sum, m) => sum + m.count, 0);
+
+// Date.now() alone can repeat when two things are made in the same millisecond.
+let lastId = 0;
+const newId = () => (lastId = Math.max(Date.now(), lastId + 1));
+
+const insertAt = (list, index, item) => [...list.slice(0, index), item, ...list.slice(index)];
+
+const inputClass = 'bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base';
+
+// Keeps what is being typed (even nothing) until the field loses focus, and only
+// passes whole numbers inside the limits to the rest of the page.
+function NumberInput({ value, min, max, onChange, ...props }) {
+  const [draft, setDraft] = useState(null);
+  return (
+    <input
+      {...props}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      value={draft === null ? value : draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const typed = Number(e.target.value);
+        if (Number.isInteger(typed) && typed >= min) onChange(Math.min(typed, max));
+      }}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}
+
+// lucide swaps the <i> for an <svg> behind React's back, so React only ever adds
+// or removes the wrapper around it.
+function Icon({ name, className = 'w-5 h-5' }) {
+  return (
+    <span key={name} aria-hidden="true" className="inline-flex">
+      <i data-lucide={name} className={className}></i>
+    </span>
+  );
+}
+
 const STORAGE_KEY = 'encounter-xp-tracker';
 
 const DEFAULTS = { encounters: [], numPCs: 4, partyLevel: 1, session: '' };
@@ -140,11 +201,12 @@ const loadSaved = () => {
       encounters: list(saved.encounters).map((e, i) => ({
         id: i,
         name: text(e.name),
+        notes: text(e.notes).slice(0, MAX_NOTES),
         monsters: list(e.monsters)
           .filter(m => Object.keys(MONSTER_XP).includes(m.cr))
           .map((m, j) => ({ id: j, cr: m.cr, count: wholeNumber(m.count, 1, Infinity, 1), name: text(m.name) })),
       })),
-      numPCs: wholeNumber(saved.numPCs, 1, Infinity, DEFAULTS.numPCs),
+      numPCs: Math.min(wholeNumber(saved.numPCs, 1, Infinity, DEFAULTS.numPCs), MAX_PCS),
       partyLevel: wholeNumber(saved.partyLevel, 1, 20, DEFAULTS.partyLevel),
       session: text(saved.session),
     };
@@ -163,6 +225,8 @@ function XPTracker() {
   const [saveFailed, setSaveFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [deleted, setDeleted] = useState([]); // newest last, for Undo
+  const [openNotes, setOpenNotes] = useState({});
 
   useEffect(() => { lucide.createIcons(); });
 
@@ -179,6 +243,7 @@ function XPTracker() {
     if (!window.confirm('Clear all encounters and the session name? Your party size and level stay.')) return;
     setEncounters([]);
     setSession('');
+    setDeleted([]);
   };
 
   const getEncounterMultiplier = (monsterCount) => {
@@ -191,34 +256,50 @@ function XPTracker() {
     return 4;
   };
 
-  const calculateEncounterXP = (encounter) => {
-    const baseXP = encounter.monsters.reduce((total, monster) => {
-      return total + (MONSTER_XP[monster.cr] * monster.count);
-    }, 0);
-    
-    const totalMonsters = encounter.monsters.reduce((sum, m) => sum + m.count, 0);
-    const multiplier = getEncounterMultiplier(totalMonsters);
-    
-    return Math.floor(baseXP * multiplier);
-  };
+  // Base XP times the multiplier. Rates difficulty only; it is not XP the party earns.
+  const adjustedXPOf = (encounter) =>
+    Math.floor(baseXPOf(encounter) * getEncounterMultiplier(monsterTotal(encounter)));
 
-  const updateEncounterName = (encounterId, newName) => {
-    setEncounters(encounters.map(e => {
-      if (e.id === encounterId) {
-        return { ...e, name: newName };
-      }
-      return e;
-    }));
+  const updateEncounter = (encounterId, field, value) => {
+    setEncounters(encounters.map(e => (e.id === encounterId ? { ...e, [field]: value } : e)));
   };
 
   const addEncounter = () => {
     const name = newEncounterName.trim() || `Encounter ${encounters.length + 1}`;
-    setEncounters([...encounters, { id: Date.now(), name, monsters: [] }]);
+    setEncounters([...encounters, { id: newId(), name, notes: '', monsters: [] }]);
     setNewEncounterName('');
   };
 
-  const deleteEncounter = (id) => {
-    setEncounters(encounters.filter(e => e.id !== id));
+  const duplicateEncounter = (index) => {
+    const original = encounters[index];
+    const copy = {
+      ...original,
+      id: newId(),
+      name: `Copy of ${original.name}`,
+      monsters: original.monsters.map(m => ({ ...m })),
+    };
+    setEncounters(insertAt(encounters, index + 1, copy));
+  };
+
+  const remember = (item) => setDeleted([...deleted, item].slice(-MAX_UNDO));
+
+  const deleteEncounter = (index) => {
+    const encounter = encounters[index];
+    remember({ label: encounter.name || 'encounter', encounter, index });
+    setEncounters(encounters.filter((e, i) => i !== index));
+  };
+
+  const undoDelete = () => {
+    const last = deleted[deleted.length - 1];
+    if (!last) return;
+    if (last.encounter) {
+      setEncounters(insertAt(encounters, last.index, last.encounter));
+    } else {
+      setEncounters(encounters.map(e => (e.id === last.encounterId
+        ? { ...e, monsters: insertAt(e.monsters, last.index, last.monster) }
+        : e)));
+    }
+    setDeleted(deleted.slice(0, -1));
   };
 
   const addMonster = (encounterId) => {
@@ -226,7 +307,7 @@ function XPTracker() {
       if (e.id === encounterId) {
         return {
           ...e,
-          monsters: [...e.monsters, { id: Date.now(), cr: 'CR 1', count: 1, name: '' }]
+          monsters: [...e.monsters, { id: newId(), cr: 'CR 1', count: 1, name: '' }]
         };
       }
       return e;
@@ -251,6 +332,10 @@ function XPTracker() {
   };
 
   const deleteMonster = (encounterId, monsterId) => {
+    const encounter = encounters.find(e => e.id === encounterId);
+    const index = encounter.monsters.findIndex(m => m.id === monsterId);
+    const monster = encounter.monsters[index];
+    remember({ label: `${monster.count}x ${monster.name || monster.cr}`, encounterId, monster, index });
     setEncounters(encounters.map(e => {
       if (e.id === encounterId) {
         return {
@@ -262,8 +347,11 @@ function XPTracker() {
     }));
   };
 
-  const totalXP = encounters.reduce((sum, e) => sum + calculateEncounterXP(e), 0);
-  const totalDifficulty = rateDifficulty(totalXP, partyLevel, numPCs);
+  const totalXP = encounters.reduce((sum, e) => sum + baseXPOf(e), 0);
+  const totalAdjustedXP = encounters.reduce((sum, e) => sum + adjustedXPOf(e), 0);
+  const totalDifficulty = rateDifficulty(totalAdjustedXP, partyLevel, numPCs);
+  const xpPerPC = Math.floor(totalXP / numPCs);
+  const lastDeleted = deleted[deleted.length - 1];
 
   const copyResults = () => {
     let text = `ENCOUNTER XP SUMMARY\n`;
@@ -273,18 +361,18 @@ function XPTracker() {
     text += `Party Level: ${partyLevel}\n\n`;
     
     encounters.forEach((encounter, index) => {
-      const baseXP = encounter.monsters.reduce((total, monster) => {
-        return total + (MONSTER_XP[monster.cr] * monster.count);
-      }, 0);
-      const totalMonsters = encounter.monsters.reduce((sum, m) => sum + m.count, 0);
+      const baseXP = baseXPOf(encounter);
+      const totalMonsters = monsterTotal(encounter);
       const multiplier = getEncounterMultiplier(totalMonsters);
-      const adjustedXP = calculateEncounterXP(encounter);
+      const adjustedXP = adjustedXPOf(encounter);
       
       if (index > 0) {
         text += `\n`;
       }
       text += `${index + 1}. ${encounter.name}\n`;
       text += `${'-'.repeat(50)}\n`;
+      const notes = (encounter.notes || '').trim();
+      if (notes) text += `   Notes: ${notes.replace(/\n/g, '\n          ')}\n\n`;
       
       encounter.monsters.forEach(monster => {
         const label = monster.name ? `${monster.name} (${monster.cr})` : monster.cr;
@@ -292,17 +380,17 @@ function XPTracker() {
       });
       
       text += `\n   Total Monsters: ${totalMonsters}\n`;
-      text += `   Base XP: ${baseXP.toLocaleString()}\n`;
+      text += `   Base XP (awarded): ${baseXP.toLocaleString()}\n`;
       text += `   Multiplier: x${multiplier}\n`;
-      text += `   Adjusted XP: ${adjustedXP.toLocaleString()}\n`;
+      text += `   Adjusted XP (difficulty only): ${adjustedXP.toLocaleString()}\n`;
       const difficulty = rateDifficulty(adjustedXP, partyLevel, numPCs);
       if (difficulty) text += `   Difficulty: ${difficulty.label}\n`;
       text += `\n`;
     });
     
     text += `${'='.repeat(50)}\n`;
-    text += `TOTAL XP: ${totalXP.toLocaleString()}\n`;
-    text += `XP PER PC: ${Math.floor(totalXP / numPCs).toLocaleString()}\n`;
+    text += `TOTAL XP AWARDED (base): ${totalXP.toLocaleString()}\n`;
+    text += `XP PER PC: ${xpPerPC.toLocaleString()}\n`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
@@ -342,14 +430,14 @@ function XPTracker() {
           
           <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center sm:flex-wrap gap-4 bg-slate-700 p-3 sm:p-4 rounded">
             <div className="flex items-center gap-3">
-              <label className="text-slate-300 font-semibold text-sm sm:text-base">Number of PCs:</label>
-              <input
-                type="number"
-                min="1"
-                max="20"
+              <label htmlFor="party-size" className="text-slate-300 font-semibold text-sm sm:text-base">Number of PCs:</label>
+              <NumberInput
+                id="party-size"
+                min={1}
+                max={MAX_PCS}
                 value={numPCs}
-                onChange={(e) => setNumPCs(parseInt(e.target.value) || 1)}
-                className="w-20 px-3 py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+                onChange={setNumPCs}
+                className={`w-20 px-3 py-2 ${inputClass}`}
               />
             </div>
             <div className="flex items-center gap-3">
@@ -366,8 +454,9 @@ function XPTracker() {
               </select>
             </div>
             <div className="flex items-center gap-3">
-              <label className="text-slate-300 font-semibold text-sm sm:text-base">Session:</label>
+              <label htmlFor="session-name" className="text-slate-300 font-semibold text-sm sm:text-base">Session:</label>
               <input
+                id="session-name"
                 type="text"
                 value={session}
                 onChange={(e) => setSession(e.target.value)}
@@ -383,6 +472,7 @@ function XPTracker() {
               value={newEncounterName}
               onChange={(e) => setNewEncounterName(e.target.value)}
               placeholder="Encounter name (optional)"
+              aria-label="New encounter name"
               className="flex-1 px-4 py-3 sm:py-2 bg-slate-700 text-white rounded border border-slate-600 focus:border-amber-400 focus:outline-none text-base"
               onKeyPress={(e) => e.key === 'Enter' && addEncounter()}
             />
@@ -390,7 +480,7 @@ function XPTracker() {
               onClick={addEncounter}
               className="px-6 py-3 sm:py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
             >
-              <i data-lucide="plus" className="w-5 h-5"></i>
+              <Icon name="plus" />
               <span className="sm:inline">Add Encounter</span>
             </button>
           </div>
@@ -398,30 +488,33 @@ function XPTracker() {
           {encounters.length > 0 && (
             <div className="bg-slate-700 rounded p-4">
               <div className="text-center mb-3">
-                <span className="text-slate-300 text-base sm:text-lg">Total XP: </span>
+                <span className="text-slate-300 text-base sm:text-lg">Total XP awarded: </span>
                 <span className="text-amber-400 text-xl sm:text-2xl font-bold">{totalXP.toLocaleString()}</span>
-                {totalDifficulty && (
-                  <p className="text-slate-300 text-sm mt-1">
-                    As one fight: <span className={`font-semibold ${totalDifficulty.color}`}>{totalDifficulty.label}</span>
-                  </p>
-                )}
               </div>
               <div className="text-center pt-3 mb-3 border-t border-slate-600">
                 <span className="text-slate-300 text-base sm:text-lg">XP per PC: </span>
-                <span className="text-green-400 text-xl sm:text-2xl font-bold">{Math.floor(totalXP / numPCs).toLocaleString()}</span>
+                <span className="text-green-400 text-xl sm:text-2xl font-bold">{xpPerPC.toLocaleString()}</span>
               </div>
+              {totalDifficulty && (
+                <p className="text-slate-300 text-sm text-center pt-3 mb-3 border-t border-slate-600">
+                  As one fight: <span className={`font-semibold ${totalDifficulty.color}`}>{totalDifficulty.label}</span>
+                  <span className="block text-slate-400 text-xs mt-1">
+                    Rated on {totalAdjustedXP.toLocaleString()} adjusted XP, which is not awarded
+                  </span>
+                </p>
+              )}
               <button
                 onClick={copyResults}
                 className="w-full py-3 sm:py-2 bg-slate-600 hover:bg-slate-500 text-amber-400 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
               >
                 {copied ? (
                   <>
-                    <i data-lucide="check" className="w-5 h-5"></i>
+                    <Icon name="check" />
                     Copied!
                   </>
                 ) : (
                   <>
-                    <i data-lucide="copy" className="w-5 h-5"></i>
+                    <Icon name="copy" />
                     Copy Results
                   </>
                 )}
@@ -431,36 +524,72 @@ function XPTracker() {
         </div>
 
         <div className="space-y-4">
-          {encounters.map((encounter) => {
-            const difficulty = rateDifficulty(calculateEncounterXP(encounter), partyLevel, numPCs);
+          {encounters.map((encounter, index) => {
+            const difficulty = rateDifficulty(adjustedXPOf(encounter), partyLevel, numPCs);
+            const title = encounter.name || `encounter ${index + 1}`;
+            const notesOpen = Boolean(openNotes[encounter.id]);
+            const notes = encounter.notes || '';
             return (
             <div key={encounter.id} className="bg-slate-800 rounded-lg shadow-lg p-4 sm:p-6">
               <div className="flex justify-between items-start mb-4 gap-2">
                 <input
                   type="text"
                   value={encounter.name}
-                  onChange={(e) => updateEncounterName(encounter.id, e.target.value)}
-                  className="text-lg sm:text-xl font-bold text-amber-400 bg-transparent border-b-2 border-transparent hover:border-amber-400 focus:border-amber-400 focus:outline-none flex-1"
+                  onChange={(e) => updateEncounter(encounter.id, 'name', e.target.value)}
+                  aria-label="Encounter name"
+                  className="min-w-0 text-lg sm:text-xl font-bold text-amber-400 bg-transparent border-b-2 border-transparent hover:border-amber-400 focus:border-amber-400 focus:outline-none flex-1"
                 />
                 <button
-                  onClick={() => deleteEncounter(encounter.id)}
-                  className="text-red-400 hover:text-red-300 transition-colors flex-shrink-0 p-2 -m-2"
+                  onClick={() => duplicateEncounter(index)}
+                  aria-label={`Duplicate ${title}`}
+                  title="Duplicate encounter"
+                  className="text-slate-300 hover:text-amber-400 transition-colors flex-shrink-0 p-2"
                 >
-                  <i data-lucide="trash-2" className="w-5 h-5"></i>
+                  <Icon name="copy-plus" />
+                </button>
+                <button
+                  onClick={() => deleteEncounter(index)}
+                  aria-label={`Delete ${title}`}
+                  title="Delete encounter"
+                  className="text-red-400 hover:text-red-300 transition-colors flex-shrink-0 p-2"
+                >
+                  <Icon name="trash-2" />
                 </button>
               </div>
               <div className="mb-4">
                 <div className="text-slate-400 text-sm space-y-1">
-                  <p>Monsters: {encounter.monsters.reduce((sum, m) => sum + m.count, 0)}</p>
-                  <p>Base XP: {encounter.monsters.reduce((total, monster) => {
-                    return total + (MONSTER_XP[monster.cr] * monster.count);
-                  }, 0).toLocaleString()}</p>
-                  <p>Multiplier: x{getEncounterMultiplier(encounter.monsters.reduce((sum, m) => sum + m.count, 0))}</p>
-                  <p className="text-amber-400 font-semibold">Adjusted XP: {calculateEncounterXP(encounter).toLocaleString()}</p>
+                  <p>Monsters: {monsterTotal(encounter)}</p>
+                  <p className="text-amber-400 font-semibold">Base XP (awarded): {baseXPOf(encounter).toLocaleString()}</p>
+                  <p>Multiplier: x{getEncounterMultiplier(monsterTotal(encounter))}</p>
+                  <p>Adjusted XP (difficulty only): {adjustedXPOf(encounter).toLocaleString()}</p>
                   {difficulty && (
                     <p>Difficulty: <span className={`font-semibold ${difficulty.color}`}>{difficulty.label}</span></p>
                   )}
                 </div>
+              </div>
+
+              <div className="mb-4">
+                <button
+                  onClick={() => setOpenNotes({ ...openNotes, [encounter.id]: !notesOpen })}
+                  aria-expanded={notesOpen}
+                  className="flex items-center gap-1 py-2 text-slate-300 hover:text-amber-400 text-sm font-semibold transition-colors"
+                >
+                  <Icon name={notesOpen ? 'chevron-down' : 'chevron-right'} className="w-4 h-4" />
+                  Notes
+                </button>
+                {notesOpen ? (
+                  <textarea
+                    value={notes}
+                    onChange={(e) => updateEncounter(encounter.id, 'notes', e.target.value)}
+                    aria-label={`Notes for ${title}`}
+                    placeholder="e.g. Cave ambush, the party was surprised"
+                    maxLength={MAX_NOTES}
+                    rows={3}
+                    className={`w-full px-3 py-2 ${inputClass}`}
+                  />
+                ) : (
+                  notes.trim() && <p className="text-slate-400 text-sm truncate">{notes}</p>
+                )}
               </div>
 
               <div className="space-y-3 mb-3">
@@ -472,12 +601,14 @@ function XPTracker() {
                         value={monster.name || ''}
                         onChange={(e) => updateMonster(encounter.id, monster.id, 'name', e.target.value)}
                         placeholder="Name (optional)"
+                        aria-label="Monster name"
                         className="w-full sm:flex-1 px-3 py-2.5 sm:py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
                       />
                       <div className="flex gap-2">
                         <select
                           value={monster.cr}
                           onChange={(e) => updateMonster(encounter.id, monster.id, 'cr', e.target.value)}
+                          aria-label="Challenge rating"
                           className="flex-1 sm:w-44 px-3 py-2.5 sm:py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
                         >
                           {Object.keys(MONSTER_XP).map(cr => (
@@ -486,12 +617,13 @@ function XPTracker() {
                             </option>
                           ))}
                         </select>
-                        <input
-                          type="number"
-                          min="1"
+                        <NumberInput
+                          min={1}
+                          max={MAX_COUNT}
                           value={monster.count}
-                          onChange={(e) => updateMonster(encounter.id, monster.id, 'count', parseInt(e.target.value) || 1)}
-                          className="w-20 px-3 py-2.5 sm:py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base text-center"
+                          onChange={(count) => updateMonster(encounter.id, monster.id, 'count', count)}
+                          aria-label="Number of monsters"
+                          className={`w-20 px-3 py-2.5 sm:py-2 text-center ${inputClass}`}
                         />
                       </div>
                     </div>
@@ -501,9 +633,11 @@ function XPTracker() {
                       </span>
                       <button
                         onClick={() => deleteMonster(encounter.id, monster.id)}
+                        aria-label={`Delete ${monster.name || monster.cr} entry`}
+                        title="Delete entry"
                         className="text-red-400 hover:text-red-300 transition-colors p-2 -m-2"
                       >
-                        <i data-lucide="x" className="w-5 h-5"></i>
+                        <Icon name="x" />
                       </button>
                     </div>
                   </div>
@@ -514,7 +648,7 @@ function XPTracker() {
                 onClick={() => addMonster(encounter.id)}
                 className="w-full py-3 sm:py-2 bg-slate-600 hover:bg-slate-500 text-amber-400 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
               >
-                <i data-lucide="plus" className="w-5 h-5"></i>
+                <Icon name="plus" />
                 Add Entry
               </button>
             </div>
@@ -562,6 +696,29 @@ function XPTracker() {
         </div>
       </div>
 
+      {lastDeleted && <div className="h-20"></div>}
+
+      <div role="status" className="fixed inset-x-0 bottom-0 z-40 p-3 flex justify-center pointer-events-none">
+        {lastDeleted && (
+          <div className="pointer-events-auto w-full max-w-md flex items-center gap-2 bg-slate-700 border border-slate-500 rounded-lg shadow-2xl pl-4 pr-2 py-2">
+            <span className="flex-1 min-w-0 truncate text-slate-200 text-sm">Deleted {lastDeleted.label}</span>
+            <button
+              onClick={undoDelete}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded text-sm"
+            >
+              Undo
+            </button>
+            <button
+              onClick={() => setDeleted([])}
+              aria-label="Dismiss"
+              className="flex p-2 text-slate-400 hover:text-white"
+            >
+              <Icon name="x" />
+            </button>
+          </div>
+        )}
+      </div>
+
       {showChangelog && (
         <div
           className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4"
@@ -575,9 +732,10 @@ function XPTracker() {
               <h2 className="text-lg font-bold text-amber-400">Changelog</h2>
               <button
                 onClick={() => setShowChangelog(false)}
+                aria-label="Close changelog"
                 className="text-slate-400 hover:text-white transition-colors"
               >
-                <i data-lucide="x" className="w-5 h-5"></i>
+                <Icon name="x" />
               </button>
             </div>
             <div className="p-5 space-y-6">
