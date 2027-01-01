@@ -18,6 +18,8 @@ A lightweight browser tool for Dungeon Masters to track experience points across
 - Duplicate an encounter to reuse its monsters and notes
 - Collapsible notes on each encounter, included in copied output when filled in
 - Delete encounters or individual entries, with Undo
+- Laid out as a game master's ledger; long sessions repeat the totals at the foot
+- Print the page for a clean paper copy, with notes in full
 
 ## Usage
 
@@ -55,6 +57,10 @@ python3 -m http.server 8080
 ```
 
 Then open http://localhost:8080.
+
+## Fonts
+
+Alegreya and Atkinson Hyperlegible Next are served from `vendor/fonts/`, under the SIL Open Font License (texts alongside).
 
 ## More Tools
 

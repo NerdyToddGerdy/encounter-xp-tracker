@@ -1,7 +1,17 @@
 const { useState, useEffect } = React;
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 
 const CHANGELOG = [
+  {
+    version: 'v1.5.0',
+    date: '2026-12-31',
+    changes: [
+      'A new look: a ledger, with numbered encounters and larger XP totals',
+      'An empty ledger shows how to start',
+      'Long sessions repeat the totals at the foot of the page',
+      'Printing the page gives a clean copy, with notes in full',
+    ],
+  },
   {
     version: 'v1.4.0',
     date: '2026-12-31',
@@ -118,17 +128,17 @@ const XP_THRESHOLDS = {
 };
 
 const DIFFICULTIES = [
-  { label: 'Easy', color: 'text-green-400' },
-  { label: 'Medium', color: 'text-yellow-300' },
-  { label: 'Hard', color: 'text-orange-400' },
-  { label: 'Deadly', color: 'text-red-400' },
+  { label: 'Easy', color: 'diff-easy' },
+  { label: 'Medium', color: 'diff-medium' },
+  { label: 'Hard', color: 'diff-hard' },
+  { label: 'Deadly', color: 'diff-deadly' },
 ];
 
 // Adjusted XP against the whole party's thresholds. Null when there is nothing to rate.
 const rateDifficulty = (xp, partyLevel, numPCs) => {
   if (xp === 0) return null;
   const reached = XP_THRESHOLDS[partyLevel].filter(t => xp >= t * numPCs).length;
-  return reached === 0 ? { label: 'Below Easy', color: 'text-slate-300' } : DIFFICULTIES[reached - 1];
+  return reached === 0 ? { label: 'Below Easy', color: 'diff-below' } : DIFFICULTIES[reached - 1];
 };
 
 const MAX_PCS = 20;
@@ -147,7 +157,7 @@ const newId = () => (lastId = Math.max(Date.now(), lastId + 1));
 
 const insertAt = (list, index, item) => [...list.slice(0, index), item, ...list.slice(index)];
 
-const inputClass = 'bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base';
+const inputClass = 'field';
 
 // Keeps what is being typed (even nothing) until the field loses focus, and only
 // passes whole numbers inside the limits to the rest of the page.
@@ -422,91 +432,89 @@ function XPTracker() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 p-3 sm:p-6">
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-slate-800 rounded-lg shadow-2xl p-4 sm:p-6 mb-4 sm:mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold text-amber-400 mb-2">Encounter XP Tracker</h1>
-          <p className="text-slate-300 mb-4 text-sm sm:text-base">Track experience points from multiple combat encounters</p>
-          
-          <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center sm:flex-wrap gap-4 bg-slate-700 p-3 sm:p-4 rounded">
-            <div className="flex items-center gap-3">
-              <label htmlFor="party-size" className="text-slate-300 font-semibold text-sm sm:text-base">Number of PCs:</label>
+    <div className="page min-h-screen p-3 sm:p-6">
+      <div className="max-w-3xl mx-auto">
+        <header className="sheet p-4 sm:p-6 mb-5">
+          <div className="masthead">
+            <h1 className="display text-3xl sm:text-4xl">Encounter XP Tracker</h1>
+            <p className="soft text-sm sm:text-base">Track experience points from multiple combat encounters</p>
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="party-size" className="field-label">Number of PCs:</label>
               <NumberInput
                 id="party-size"
                 min={1}
                 max={MAX_PCS}
                 value={numPCs}
                 onChange={setNumPCs}
-                className={`w-20 px-3 py-2 ${inputClass}`}
+                className={`w-16 px-2 text-center ${inputClass}`}
               />
             </div>
-            <div className="flex items-center gap-3">
-              <label htmlFor="party-level" className="text-slate-300 font-semibold text-sm sm:text-base">Party level:</label>
+            <div className="flex items-center gap-2">
+              <label htmlFor="party-level" className="field-label">Party level:</label>
               <select
                 id="party-level"
                 value={partyLevel}
                 onChange={(e) => setPartyLevel(Number(e.target.value))}
-                className="w-20 px-3 py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+                className={`w-20 px-2 ${inputClass}`}
               >
                 {Object.keys(XP_THRESHOLDS).map(level => (
                   <option key={level} value={level}>{level}</option>
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-3">
-              <label htmlFor="session-name" className="text-slate-300 font-semibold text-sm sm:text-base">Session:</label>
+            <div className="flex items-center gap-2 flex-1 min-w-[12rem]">
+              <label htmlFor="session-name" className="field-label">Session:</label>
               <input
                 id="session-name"
                 type="text"
                 value={session}
                 onChange={(e) => setSession(e.target.value)}
                 placeholder="e.g. Session 12"
-                className="px-3 py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+                className={`flex-1 min-w-0 px-3 ${inputClass}`}
               />
             </div>
           </div>
-          
-          <div className="flex flex-col sm:flex-row gap-2 mb-4">
+
+          <div className="no-print flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               value={newEncounterName}
               onChange={(e) => setNewEncounterName(e.target.value)}
               placeholder="Encounter name (optional)"
               aria-label="New encounter name"
-              className="flex-1 px-4 py-3 sm:py-2 bg-slate-700 text-white rounded border border-slate-600 focus:border-amber-400 focus:outline-none text-base"
+              className={`sm:flex-1 px-3 py-2.5 ${inputClass}`}
               onKeyPress={(e) => e.key === 'Enter' && addEncounter()}
             />
-            <button
-              onClick={addEncounter}
-              className="px-6 py-3 sm:py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
-            >
+            <button onClick={addEncounter} className="btn btn-ink px-6 py-3 sm:py-2">
               <Icon name="plus" />
-              <span className="sm:inline">Add Encounter</span>
+              <span>Add Encounter</span>
             </button>
           </div>
 
           {encounters.length > 0 && (
-            <div className="bg-slate-700 rounded p-4">
-              <div className="text-center mb-3">
-                <span className="text-slate-300 text-base sm:text-lg">Total XP awarded: </span>
-                <span className="text-amber-400 text-xl sm:text-2xl font-bold">{totalXP.toLocaleString()}</span>
-              </div>
-              <div className="text-center pt-3 mb-3 border-t border-slate-600">
-                <span className="text-slate-300 text-base sm:text-lg">XP per PC: </span>
-                <span className="text-green-400 text-xl sm:text-2xl font-bold">{xpPerPC.toLocaleString()}</span>
-              </div>
+            <div className="mt-4">
+              <dl className="balance">
+                <div>
+                  <dt>Total XP awarded</dt>
+                  <dd>{totalXP.toLocaleString()}</dd>
+                </div>
+                <div>
+                  <dt>XP per PC</dt>
+                  <dd>{xpPerPC.toLocaleString()}</dd>
+                </div>
+              </dl>
               {totalDifficulty && (
-                <p className="text-slate-300 text-sm text-center pt-3 mb-3 border-t border-slate-600">
-                  As one fight: <span className={`font-semibold ${totalDifficulty.color}`}>{totalDifficulty.label}</span>
-                  <span className="block text-slate-400 text-xs mt-1">
+                <p className="text-sm text-right mt-2">
+                  As one fight: <span className={`stamp ${totalDifficulty.color}`}>{totalDifficulty.label}</span>
+                  <span className="block soft text-xs mt-1">
                     Rated on {totalAdjustedXP.toLocaleString()} adjusted XP, which is not awarded
                   </span>
                 </p>
               )}
-              <button
-                onClick={copyResults}
-                className="w-full py-3 sm:py-2 bg-slate-600 hover:bg-slate-500 text-amber-400 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
-              >
+              <button onClick={copyResults} className="no-print btn btn-line w-full mt-3">
                 {copied ? (
                   <>
                     <Icon name="check" />
@@ -521,95 +529,99 @@ function XPTracker() {
               </button>
             </div>
           )}
-        </div>
+        </header>
 
-        <div className="space-y-4">
+        {encounters.length > 0 && (
+        <main className="space-y-4">
           {encounters.map((encounter, index) => {
             const difficulty = rateDifficulty(adjustedXPOf(encounter), partyLevel, numPCs);
             const title = encounter.name || `encounter ${index + 1}`;
             const notesOpen = Boolean(openNotes[encounter.id]);
             const notes = encounter.notes || '';
             return (
-            <div key={encounter.id} className="bg-slate-800 rounded-lg shadow-lg p-4 sm:p-6">
-              <div className="flex justify-between items-start mb-4 gap-2">
-                <input
-                  type="text"
-                  value={encounter.name}
-                  onChange={(e) => updateEncounter(encounter.id, 'name', e.target.value)}
-                  aria-label="Encounter name"
-                  className="min-w-0 text-lg sm:text-xl font-bold text-amber-400 bg-transparent border-b-2 border-transparent hover:border-amber-400 focus:border-amber-400 focus:outline-none flex-1"
-                />
-                <button
-                  onClick={() => duplicateEncounter(index)}
-                  aria-label={`Duplicate ${title}`}
-                  title="Duplicate encounter"
-                  className="text-slate-300 hover:text-amber-400 transition-colors flex-shrink-0 p-2"
-                >
-                  <Icon name="copy-plus" />
-                </button>
-                <button
-                  onClick={() => deleteEncounter(index)}
-                  aria-label={`Delete ${title}`}
-                  title="Delete encounter"
-                  className="text-red-400 hover:text-red-300 transition-colors flex-shrink-0 p-2"
-                >
-                  <Icon name="trash-2" />
-                </button>
-              </div>
-              <div className="mb-4">
-                <div className="text-slate-400 text-sm space-y-1">
-                  <p>Monsters: {monsterTotal(encounter)}</p>
-                  <p className="text-amber-400 font-semibold">Base XP (awarded): {baseXPOf(encounter).toLocaleString()}</p>
-                  <p>Multiplier: x{getEncounterMultiplier(monsterTotal(encounter))}</p>
-                  <p>Adjusted XP (difficulty only): {adjustedXPOf(encounter).toLocaleString()}</p>
-                  {difficulty && (
-                    <p>Difficulty: <span className={`font-semibold ${difficulty.color}`}>{difficulty.label}</span></p>
-                  )}
-                </div>
-              </div>
-
-              <div className="mb-4">
-                <button
-                  onClick={() => setOpenNotes({ ...openNotes, [encounter.id]: !notesOpen })}
-                  aria-expanded={notesOpen}
-                  className="flex items-center gap-1 py-2 text-slate-300 hover:text-amber-400 text-sm font-semibold transition-colors"
-                >
-                  <Icon name={notesOpen ? 'chevron-down' : 'chevron-right'} className="w-4 h-4" />
-                  Notes
-                </button>
-                {notesOpen ? (
-                  <textarea
-                    value={notes}
-                    onChange={(e) => updateEncounter(encounter.id, 'notes', e.target.value)}
-                    aria-label={`Notes for ${title}`}
-                    placeholder="e.g. Cave ambush, the party was surprised"
-                    maxLength={MAX_NOTES}
-                    rows={3}
-                    className={`w-full px-3 py-2 ${inputClass}`}
+            <section key={encounter.id} aria-label={title} className="sheet entry">
+              <div className="margin" aria-hidden="true">{index + 1}</div>
+              <div className="entry-body">
+                <div className="flex justify-between items-center mb-1 gap-1">
+                  <input
+                    type="text"
+                    value={encounter.name}
+                    onChange={(e) => updateEncounter(encounter.id, 'name', e.target.value)}
+                    aria-label="Encounter name"
+                    className="entry-name display min-w-0 flex-1"
                   />
-                ) : (
-                  notes.trim() && <p className="text-slate-400 text-sm truncate">{notes}</p>
-                )}
-              </div>
+                  <button
+                    onClick={() => duplicateEncounter(index)}
+                    aria-label={`Duplicate ${title}`}
+                    title="Duplicate encounter"
+                    className="no-print icon-btn"
+                  >
+                    <Icon name="copy-plus" />
+                  </button>
+                  <button
+                    onClick={() => deleteEncounter(index)}
+                    aria-label={`Delete ${title}`}
+                    title="Delete encounter"
+                    className="no-print icon-btn danger"
+                  >
+                    <Icon name="trash-2" />
+                  </button>
+                </div>
 
-              <div className="space-y-3 mb-3">
-                {encounter.monsters.map((monster) => (
-                  <div key={monster.id} className="bg-slate-700 p-3 rounded">
-                    <div className="flex flex-col sm:flex-row gap-2">
+                <div className="tally mb-1">
+                  <p className="awarded"><span>Base XP (awarded):</span> <b>{baseXPOf(encounter).toLocaleString()}</b></p>
+                  <div className="grid sm:grid-cols-2 sm:gap-x-6">
+                    <p><span>Monsters:</span> <b>{monsterTotal(encounter)}</b></p>
+                    <p><span>Multiplier:</span> <b>x{getEncounterMultiplier(monsterTotal(encounter))}</b></p>
+                    <p><span>Adjusted XP (difficulty only):</span> <b>{adjustedXPOf(encounter).toLocaleString()}</b></p>
+                    {difficulty && (
+                      <p><span>Difficulty:</span> <span className={`stamp ${difficulty.color}`}>{difficulty.label}</span></p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mb-2">
+                  <button
+                    onClick={() => setOpenNotes({ ...openNotes, [encounter.id]: !notesOpen })}
+                    aria-expanded={notesOpen}
+                    className="no-print flex items-center gap-1 min-h-[44px] pr-3 text-sm font-semibold"
+                  >
+                    <Icon name={notesOpen ? 'chevron-down' : 'chevron-right'} className="w-4 h-4" />
+                    Notes
+                  </button>
+                  {notesOpen ? (
+                    <textarea
+                      value={notes}
+                      onChange={(e) => updateEncounter(encounter.id, 'notes', e.target.value)}
+                      aria-label={`Notes for ${title}`}
+                      placeholder="e.g. Cave ambush, the party was surprised"
+                      maxLength={MAX_NOTES}
+                      rows={3}
+                      className={`no-print w-full px-3 py-2 ${inputClass}`}
+                    />
+                  ) : (
+                    notes.trim() && <p className="no-print soft text-sm truncate">{notes}</p>
+                  )}
+                  {notes.trim() && <p className="print-only text-sm whitespace-pre-wrap break-words">Notes: {notes}</p>}
+                </div>
+
+                <div className="mb-3">
+                  {encounter.monsters.map((monster) => (
+                    <div key={monster.id} className="line flex flex-col sm:flex-row sm:items-center gap-2 sm:px-2">
                       <input
                         type="text"
                         value={monster.name || ''}
                         onChange={(e) => updateMonster(encounter.id, monster.id, 'name', e.target.value)}
                         placeholder="Name (optional)"
                         aria-label="Monster name"
-                        className="w-full sm:flex-1 px-3 py-2.5 sm:py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+                        className={`w-full sm:flex-1 sm:min-w-0 px-3 ${inputClass}`}
                       />
                       <div className="flex gap-2">
                         <select
                           value={monster.cr}
                           onChange={(e) => updateMonster(encounter.id, monster.id, 'cr', e.target.value)}
                           aria-label="Challenge rating"
-                          className="flex-1 sm:w-44 px-3 py-2.5 sm:py-2 bg-slate-600 text-white rounded border border-slate-500 focus:border-amber-400 focus:outline-none text-base"
+                          className={`flex-1 min-w-0 sm:w-44 sm:flex-none px-2 ${inputClass}`}
                         >
                           {Object.keys(MONSTER_XP).map(cr => (
                             <option key={cr} value={cr}>
@@ -623,95 +635,100 @@ function XPTracker() {
                           value={monster.count}
                           onChange={(count) => updateMonster(encounter.id, monster.id, 'count', count)}
                           aria-label="Number of monsters"
-                          className={`w-20 px-3 py-2.5 sm:py-2 text-center ${inputClass}`}
+                          className={`w-20 px-2 text-center font-bold ${inputClass}`}
                         />
                       </div>
+                      <div className="flex justify-between sm:justify-end items-center gap-1">
+                        <span className="line-xp sm:w-24 sm:text-right">
+                          {(MONSTER_XP[monster.cr] * monster.count).toLocaleString()} XP
+                        </span>
+                        <button
+                          onClick={() => deleteMonster(encounter.id, monster.id)}
+                          aria-label={`Delete ${monster.name || monster.cr} entry`}
+                          title="Delete entry"
+                          className="no-print icon-btn danger"
+                        >
+                          <Icon name="x" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex justify-between items-center mt-2">
-                      <span className="text-slate-300 text-sm font-semibold">
-                        {(MONSTER_XP[monster.cr] * monster.count).toLocaleString()} XP
-                      </span>
-                      <button
-                        onClick={() => deleteMonster(encounter.id, monster.id)}
-                        aria-label={`Delete ${monster.name || monster.cr} entry`}
-                        title="Delete entry"
-                        className="text-red-400 hover:text-red-300 transition-colors p-2 -m-2"
-                      >
-                        <Icon name="x" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
 
-              <button
-                onClick={() => addMonster(encounter.id)}
-                className="w-full py-3 sm:py-2 bg-slate-600 hover:bg-slate-500 text-amber-400 font-semibold rounded flex items-center justify-center gap-2 transition-colors text-base"
-              >
-                <Icon name="plus" />
-                Add Entry
-              </button>
-            </div>
+                <button onClick={() => addMonster(encounter.id)} className="no-print btn btn-line w-full py-3 sm:py-2">
+                  <Icon name="plus" />
+                  Add Entry
+                </button>
+              </div>
+            </section>
             );
           })}
-        </div>
+        </main>
+        )}
 
-        {encounters.length === 0 && (
-          <div className="text-center text-slate-400 py-12">
-            <p className="text-base sm:text-lg">No encounters yet. Create one to start tracking XP!</p>
+        {encounters.length > 2 && (
+          <div className="sheet carried mt-4 px-4 py-3 flex flex-wrap justify-end gap-x-6 gap-y-1 text-lg">
+            <span>Session total: <b>{totalXP.toLocaleString()} XP</b></span>
+            <span>Per PC: <b>{xpPerPC.toLocaleString()} XP</b></span>
           </div>
         )}
 
+        {encounters.length === 0 && (
+          <main className="sheet pb-6">
+            <h2 className="display text-xl px-4 pt-4 pb-2">No encounters yet</h2>
+            <ol className="blank">
+              <li><span aria-hidden="true">1</span><span>Set party size and level.</span></li>
+              <li><span aria-hidden="true">2</span><span>Press Add Encounter for each fight.</span></li>
+              <li><span aria-hidden="true">3</span><span>Press Add Entry to list its monsters.</span></li>
+            </ol>
+          </main>
+        )}
+
         {saveFailed && (
-          <p role="status" className="text-center text-orange-400 text-sm mt-6">
+          <p role="status" className="cover text-center text-sm mt-6">
             This browser isn't letting the page save, so a refresh will lose your session.
           </p>
         )}
 
-        <div className="flex justify-center items-center gap-3 mt-6 pb-2">
+        <footer className="no-print cover flex flex-wrap justify-center items-center gap-x-3 mt-6 pb-2">
           {(encounters.length > 0 || session) && (
             <>
               <button
                 onClick={newSession}
-                className="text-slate-400 hover:text-slate-200 text-xs transition-colors"
               >
                 New Session
               </button>
-              <span className="text-slate-600 text-xs">·</span>
             </>
           )}
           <a
             href="https://nerdygerdy.net/"
-            className="text-slate-400 hover:text-slate-200 text-xs transition-colors"
           >
             More from Nerdy Gerdy Games
           </a>
-          <span className="text-slate-700 text-xs">·</span>
           <button
             onClick={() => setShowChangelog(true)}
-            className="text-slate-600 hover:text-slate-400 text-xs transition-colors"
           >
             {VERSION}
           </button>
-        </div>
+        </footer>
       </div>
 
       {lastDeleted && <div className="h-20"></div>}
 
-      <div role="status" className="fixed inset-x-0 bottom-0 z-40 p-3 flex justify-center pointer-events-none">
+      <div role="status" className="no-print fixed inset-x-0 bottom-0 z-40 p-3 flex justify-center pointer-events-none">
         {lastDeleted && (
-          <div className="pointer-events-auto w-full max-w-md flex items-center gap-2 bg-slate-700 border border-slate-500 rounded-lg shadow-2xl pl-4 pr-2 py-2">
-            <span className="flex-1 min-w-0 truncate text-slate-200 text-sm">Deleted {lastDeleted.label}</span>
+          <div className="pointer-events-auto w-full max-w-md slip flex items-center gap-2 pl-4 pr-2 py-2">
+            <span className="flex-1 min-w-0 truncate text-sm">Deleted {lastDeleted.label}</span>
             <button
               onClick={undoDelete}
-              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 font-semibold rounded text-sm"
+              className="btn px-4"
             >
               Undo
             </button>
             <button
               onClick={() => setDeleted([])}
               aria-label="Dismiss"
-              className="flex p-2 text-slate-400 hover:text-white"
+              className="flex w-11 h-11 items-center justify-center"
             >
               <Icon name="x" />
             </button>
@@ -721,19 +738,19 @@ function XPTracker() {
 
       {showChangelog && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4"
+          className="no-print fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4"
           onClick={() => setShowChangelog(false)}
         >
           <div
-            className="bg-slate-800 rounded-lg shadow-2xl w-full max-w-md max-h-[80vh] overflow-y-auto"
+            className="sheet w-full max-w-md max-h-[80vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center p-5 border-b border-slate-700">
-              <h2 className="text-lg font-bold text-amber-400">Changelog</h2>
+            <div className="flex justify-between items-center p-5 masthead">
+              <h2 className="display text-xl">Changelog</h2>
               <button
                 onClick={() => setShowChangelog(false)}
                 aria-label="Close changelog"
-                className="text-slate-400 hover:text-white transition-colors"
+                className="icon-btn"
               >
                 <Icon name="x" />
               </button>
@@ -742,13 +759,13 @@ function XPTracker() {
               {CHANGELOG.map((entry) => (
                 <div key={entry.version}>
                   <div className="flex items-baseline gap-3 mb-2">
-                    <span className="text-amber-400 font-bold">{entry.version}</span>
-                    <span className="text-slate-500 text-xs">{entry.date}</span>
+                    <span className="font-bold">{entry.version}</span>
+                    <span className="soft text-xs">{entry.date}</span>
                   </div>
                   <ul className="space-y-1">
                     {entry.changes.map((change, i) => (
-                      <li key={i} className="text-slate-300 text-sm flex gap-2">
-                        <span className="text-slate-500 select-none">–</span>
+                      <li key={i} className="text-sm flex gap-2">
+                        <span className="soft select-none">–</span>
                         {change}
                       </li>
                     ))}
