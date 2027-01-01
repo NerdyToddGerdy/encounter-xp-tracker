@@ -3,11 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>D&D Encounter XP Tracker</title>
-    <meta name="description" content="Add up monster XP for D&amp;D 5e encounters and see how hard each fight is for your party. Free, and saved in your browser.">
+    <title>D&amp;D Encounter XP Tracker: 5e XP and Difficulty</title>
+    <link rel="canonical" href="https://nerdytoddgerdy.github.io/encounter-xp-tracker/">
+    <meta name="description" content="Add up monster XP for D&amp;D 5e encounters (2014 rules) and see how hard each fight is for your party. Free, and saved in your browser.">
+    <meta property="og:site_name" content="Nerdy Gerdy Games">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="D&amp;D Encounter XP Tracker">
-    <meta property="og:description" content="Add up monster XP for D&amp;D 5e encounters and see how hard each fight is for your party. Free, and saved in your browser.">
+    <meta property="og:title" content="D&amp;D Encounter XP Tracker: 5e XP and Difficulty">
+    <meta property="og:description" content="Add up monster XP for D&amp;D 5e encounters (2014 rules) and see how hard each fight is for your party. Free, and saved in your browser.">
     <meta property="og:url" content="https://nerdytoddgerdy.github.io/encounter-xp-tracker/">
     <meta property="og:image" content="https://nerdytoddgerdy.github.io/encounter-xp-tracker/og-image.png">
     <meta property="og:image:width" content="1200">
@@ -22,9 +24,27 @@
     <script crossorigin="anonymous" integrity="sha384-5zTwgcsw1Dxbsbh3fMxXlVdHDNnuN1M0tr+UPPKrNbjRvcPfmphW6lq1H1De71uk" src="https://unpkg.com/@babel/standalone@8.1.9/babel.min.js"></script>
     <script src="vendor/tailwind-3.4.17.js"></script>
     <script crossorigin="anonymous" integrity="sha384-vosJ5NTk7k4vdHoBH5YWFHhstnaSHXTwDE8Ufg6ET5Qf1xJQ9gXuW5bziL81po5L" src="https://unpkg.com/lucide@1.97.0/dist/umd/lucide.min.js"></script>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "D&D Encounter XP Tracker",
+      "url": "https://nerdytoddgerdy.github.io/encounter-xp-tracker/",
+      "description": "Add up monster XP for D&D 5e encounters (2014 rules) and see how hard each fight is for your party.",
+      "applicationCategory": "UtilitiesApplication"
+    }
+    </script>
+    <style>html { background: #1d3a31; }</style>
 </head>
 <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown until the app starts, which replaces it. -->
+      <main style="max-width:36em;margin:0 auto;padding:48px 20px;font:18px/1.5 Georgia,serif;color:#f1f5ea">
+        <h1>D&amp;D Encounter XP Tracker</h1>
+        <p>Add up monster XP for D&amp;D 5e encounters (2014 rules) and see how hard each fight is for your party.</p>
+        <p><a href="https://nerdygerdy.net/" style="color:inherit">More from Nerdy Gerdy</a></p>
+      </main>
+    </div>
     <script type="text/babel" src="app.jsx"></script>
 </body>
 </html>

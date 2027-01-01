@@ -436,8 +436,8 @@ function XPTracker() {
       <div className="max-w-3xl mx-auto">
         <header className="sheet p-4 sm:p-6 mb-5">
           <div className="masthead">
-            <h1 className="display text-3xl sm:text-4xl">Encounter XP Tracker</h1>
-            <p className="soft text-sm sm:text-base">Track experience points from multiple combat encounters</p>
+            <h1 className="display text-3xl sm:text-4xl">D&amp;D Encounter XP Tracker</h1>
+            <p className="soft text-sm sm:text-base">Add up monster XP for 5e encounters (2014 rules) and see how hard each fight is for your party. Saved in this browser.</p>
           </div>
 
           <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3">
